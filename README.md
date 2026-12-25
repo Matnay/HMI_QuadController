@@ -20,7 +20,6 @@ EEG and gaze control currently run as separate nodes. Fusing them with an Extend
 | `drone/test/` | Tests that need no ROS |
 | `drone/examples/` | Standalone least-squares example |
 | `node_red/flows.json` | Emotiv to Arduino flow; set your own profile name and serial port |
-| `legacy/` | Compiled file kept from an earlier version |
 
 ## Setup
 

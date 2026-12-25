@@ -1,99 +1,112 @@
-# BCI-Eye-Tracking-Quadcopter-Controller
-Quadcopter Control by fusing EEG data along with eye tracking data using the Extended Kalman Filter
+# BCI and Eye-Tracking Quadcopter Controller
 
-Eviacam was used for gazetracking ,
-You can download the software using the steps given below-
+Fly a quadcopter with EEG commands and eye tracking, on ROS and PX4.
 
-```
-sudo apt-get update
-sudo apt-get install eviacam
-```
-All algorithms can be simulated on the px4 SITL simulator using Gazebo.
-https://github.com/PX4/sitl_gazebo
+![Quadcopter flying in a Gazebo warehouse](docs/images/gazebo_drone.png)
 
-![Image EXAMPLE RESULT1](https://github.com/Matnay/Quad_BCI_EYE_TRACK_FUSION_EKF/blob/master/Pictures/Screenshot%20from%202019-06-30%2019-06-19.png)
-For setting up your workspace and execution of files;
+- **EEG:** an Emotiv headset feeds Node-RED, which drives an Arduino. The Arduino sends the commands over serial.
+- **Eye tracking:** [eViacam](https://eviacam.crea-si.com/) moves the cursor, and the quadrant it is in sets the direction.
+- **Filtering:** least-squares and Kalman filters smooth the noisy command signals.
 
-STEP 1:
-installation of mavros
+EEG and gaze control currently run as separate nodes. Fusing them with an Extended Kalman Filter is the goal, and is not implemented yet.
 
-Install all dependencies
+## Layout
 
-```
-sudo apt install -y \
-	ninja-build \
-	exiftool \
-	python-argparse \
-	python-empy \
-	python-toml \
-	python-numpy \
-	python-yaml \
-	python-dev \
-	python-pip \
-	ninja-build \
-	protobuf-compiler \
-	libeigen3-dev \
-	genromfs
+| Path | Contents |
+| --- | --- |
+| `drone/` | The ROS package |
+| `drone/scripts/` | Nodes |
+| `drone/src/drone/` | Code shared by the nodes |
+| `drone/test/` | Tests that need no ROS |
+| `drone/examples/` | Standalone least-squares example |
+| `node_red/flows.json` | Emotiv to Arduino flow; set your own profile name and serial port |
+| `legacy/` | Compiled file kept from an earlier version |
 
-pip install \
-	pandas \
-	jinja2 \
-	pyserial \
-	cerberus \
-	pyulog \
-	numpy \
-	toml \
-	pyquaternion
-```
-![Image EXAMPLE RESULT2](https://github.com/Matnay/Quad_BCI_EYE_TRACK_FUSION_EKF/blob/master/Pictures/Screenshot%20from%202020-03-13%2023-10-28.png)
-Create a new workspace:	
-```	
-mkdir -p ~/catkin_ws/src
-```
-and run the following commands:
-```
-cd ~/catkin_ws
-catkin init && wstool init src
+## Setup
 
-rosinstall_generator --rosdistro kinetic mavlink | tee /tmp/mavros.rosinstall
-rosinstall_generator --upstream mavros | tee -a /tmp/mavros.rosinstall
+The project targets Ubuntu 16.04, ROS Kinetic and PX4 v1.8.0.
 
-wstool merge -t src /tmp/mavros.rosinstall
-wstool update -t src -j4
-rosdep install --from-paths src --ignore-src -y
+1. Install the dependencies:
 
-sudo ./src/mavros/mavros/scripts/install_geographiclib_datasets.sh
-sudo apt install ros-kinetic-catkin python-catkin-tools
+   ```bash
+   sudo apt install ros-kinetic-mavros ros-kinetic-mavros-extras \
+       python-catkin-tools python-numpy python-serial python-pygame python-pip eviacam
+   sudo /opt/ros/kinetic/lib/mavros/install_geographiclib_datasets.sh
+   pip install pyautogui
+   ```
 
-cd ~/catkin_ws/src
-git clone https://github.com/PX4/Firmware.git
-cd Firmware
-git checkout v1.8.0
-make posix_sitl_default gazebo
+2. Build PX4 for simulation, after installing [its toolchain](https://docs.px4.io/):
 
-catkin build
+   ```bash
+   git clone --recursive --branch v1.8.0 https://github.com/PX4/Firmware.git ~/Firmware
+   cd ~/Firmware
+   make posix_sitl_default gazebo
+   ```
+
+3. Build this package:
+
+   ```bash
+   mkdir -p ~/catkin_ws/src
+   cd ~/catkin_ws/src
+   git clone https://github.com/Matnay/BCI-Eye-Tracking-Quadcopter-Controller.git
+   cd ~/catkin_ws
+   catkin build
+   ```
+
+4. Add these lines to `~/.bashrc`, then open a new terminal:
+
+   ```bash
+   source ~/catkin_ws/devel/setup.bash
+   source ~/Firmware/Tools/setup_gazebo.bash ~/Firmware ~/Firmware/build/posix_sitl_default
+   export ROS_PACKAGE_PATH=$ROS_PACKAGE_PATH:~/Firmware:~/Firmware/Tools/sitl_gazebo
+   ```
+
+## Usage
+
+Start the simulator, then run a control node in another terminal:
+
+```bash
+roslaunch px4 mavros_posix_sitl.launch
+rosrun drone keyboard_control.py
 ```
 
-* Open a new terminal and type:
-```
-sudo gedit ~/.bashrc
-```
-* Add the following lines to the file that opens:
-```
-source ~/catkin_ws/devel/setup.bash
-source ~/catkin_ws/src/Firmware/Tools/setup_gazebo.bash ~/catkin_ws/src/Firmware/ ~/catkin_ws/src/Firmware/build/posix_sitl_default
-export ROS_PACKAGE_PATH=ROS_PACKAGE_PATH:~/catkin_ws/src/Firmware
-export ROS_PACKAGE_PATH=ROS_PACKAGE_PATH:~/catkin_ws/src/Firmware/Tools/sitl_gazebo
-```
-* Create a new workspace and copy the codes into the 'src' directory
- The package can directly be placed in the /src of your package
- Run the scripts by
-```
-cd <workspace_name>
-source devel/setup.bash
-rosrun <package_name> <script_name.py>
-```
-![Image EXAMPLE RESULT3](https://github.com/Matnay/Quad_BCI_EYE_TRACK_FUSION_EKF/blob/master/Pictures/Screenshot%20from%202020-05-01%2015-56-23.png)
+Run one control node at a time. **Each one arms the vehicle and takes control as soon as it starts**, so try it in simulation first. Switch out of OFFBOARD mode to take over; the nodes do not switch back.
 
-FUTURE WORK
-* Implement own DL agorithm for robust classification
+| Control node | Purpose | Parameters |
+| --- | --- | --- |
+| `keyboard_control.py` | Fly with the keyboard: `w a s d`, `q`/`e` up/down, `z`/`x` turn, `l` disarm | `~gain`, `~hold_altitude` |
+| `gaze_control.py` | Take off, then follow the gaze | `~altitude`, `~speed`, `~takeoff_time` |
+| `bci_control.py` | Fly on EEG commands from the Arduino | `~port`, `~baud`, `~threshold`, `~timeout` |
+| `waypoint.py` | Take off and hold a position | `~x`, `~y`, `~z` |
+| `dronekit_takeoff_land.py` | Take off and land an ArduPilot vehicle on an EEG signal, without ROS; needs `pip install dronekit` | See `--help` |
+
+| Other node | Purpose | Parameters |
+| --- | --- | --- |
+| `bci_simulator.py` | Publish fake EEG signals for a square flight | `~noise`, `~duration` |
+| `lse_filter.py` | Smooth signals with least squares | `~window`, `~channels` |
+| `kalman_filter.py` | Smooth one signal with a Kalman filter | `~input`, `~output`, `~reset_threshold` |
+| `eye_tracking.py` | Publish the gaze position, quadrant and distance from the centre | |
+| `arduino_publisher.py` | Publish integers read from an Arduino | `~port`, `~baud` |
+| `path_visualizer.py` | Publish the flown path and a reference square for RViz | |
+| `path_utility.py` | Score a flight against the reference square | `~period` |
+
+Set parameters on the command line, for example `rosrun drone waypoint.py _x:=2 _z:=3`.
+
+The gaze directions are:
+
+| | Left of screen | Right of screen |
+| --- | --- | --- |
+| **Top** | Forward left | Backward right |
+| **Bottom** | Forward right | Backward left |
+
+## Tests
+
+```bash
+cd drone
+python -m pytest test
+```
+
+## Future work
+
+- Fuse EEG and gaze commands with an Extended Kalman Filter.
+- Train a deep-learning classifier for more robust EEG commands.
